@@ -9,7 +9,7 @@ const DAY = 24 * 60 * 60 * 1000
 const MAX_COOLDOWN = 31 * DAY
 
 const DEFAULT_PATTERNS: Record<keyof CompiledPatterns, string[]> = {
-  fiveHour: ["5[- ]?hour", "five[- ]?hour", "rolling 5", "\\b5h\\b"],
+  fiveHour: ["5[- ]?hour", "five[- ]?hour", "rolling 5", "(?<!d\\s)\\b5h\\b"],
   weekly: ["weekly", "week(?:ly)?\\s+(?:usage\\s+)?limit", "7[- ]?day", "seven[- ]?day"],
   monthly: ["monthly", "month(?:ly)?\\s+(?:usage\\s+)?limit", "billing period", "30[- ]?day"],
   billing: [

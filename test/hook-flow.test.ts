@@ -251,6 +251,47 @@ describe("HTTP and retry hook flow", () => {
     expect(events.some((event) => event.kind === "auth")).toBe(true)
   })
 
+  test("switches when the OpenCode Go workspace subscription has ended", async () => {
+    const { state, events, handlers, retry } = makeRuntime()
+    const message =
+      "The OpenCode Go subscription for this API key's workspace has ended. An owner or admin can get it back at https://opencode.ai/console/wrk_test/go."
+    const body = JSON.stringify({
+      error: { type: "permission_error", message },
+      metadata: { workspace: "wrk_test", reason: "ended", product: "go" },
+    })
+    const first = request()
+    await handlers.request(httpRequest(first))
+    handlers.response(
+      httpResponse(
+        first,
+        new Response(body, {
+          status: 403,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    )
+    const decision: { retry: false } | { retry: true; delay: number } = {
+      retry: false,
+    }
+    const event = retryEvent(decision, {
+      type: "provider.go-access",
+      status: 403,
+      message,
+      response: { body },
+    })
+    await retry(event)
+    expect(event.decision).toEqual({ retry: true, delay: 0 })
+    const accountA = await state.getAccount(providerID, "a")
+    expect(accountA.authInvalid).toBe(true)
+    expect(accountA.lastStatus).toBe(403)
+    expect(accountA.lastErrorType).toBe("provider.go-access")
+    expect(events.some((event) => event.kind === "auth")).toBe(true)
+
+    const second = request()
+    await handlers.request(httpRequest(second))
+    expect(second.headers.get("authorization")).toBe("Bearer key-b")
+  })
+
   test("does not fail over an HTTP error without a recorded primary attempt", async () => {
     const { retry } = makeRuntime()
     const event = retryEvent({ retry: false })

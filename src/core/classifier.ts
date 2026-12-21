@@ -13,14 +13,21 @@ const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000
 const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000
 const MAX_COOLDOWN = 31 * 24 * 60 * 60 * 1000
 
+const AUTH_TYPES = new Set(["provider.auth", "provider.go-access"])
+const QUOTA_TYPES = new Set([
+  "provider.quota",
+  "provider.go-limit",
+  "provider.free-limit",
+])
+
 export function detectQuotaWindow(
   text: string,
   patterns: CompiledPatterns,
 ): QuotaWindow | undefined {
-  if (patterns.fiveHour.some((pattern) => pattern.test(text))) return "five_hour"
   if (patterns.weekly.some((pattern) => pattern.test(text))) return "weekly"
   if (patterns.monthly.some((pattern) => pattern.test(text))) return "monthly"
   if (patterns.billing.some((pattern) => pattern.test(text))) return "billing"
+  if (patterns.fiveHour.some((pattern) => pattern.test(text))) return "five_hour"
   return undefined
 }
 
@@ -90,18 +97,29 @@ export function parseResetAt(text: string, now: number): number | undefined {
   }
 
   const relative = text.match(
-    /resets?\s+in\s+(\d+)\s*(d|day|days|h|hour|hours|m|min|minute|minutes)\b/i,
+    /resets?\s+in\s+((?:\d+\s*(?:weeks?|w|days?|d|hours?|h|minutes?|min|m)\b\s*)+)/i,
   )
   if (relative) {
-    const amount = Number(relative[1])
-    const unit = relative[2].toLowerCase()
-    const factor = unit.startsWith("d")
-      ? 24 * 60 * 60 * 1000
-      : unit.startsWith("h")
-        ? 60 * 60 * 1000
-        : 60 * 1000
-    const parsed = futureWithin(now + amount * factor, now)
-    if (parsed !== undefined) return parsed
+    let total = 0
+    const units = relative[1].matchAll(
+      /(\d+)\s*(weeks?|w|days?|d|hours?|h|minutes?|min|m)\b/gi,
+    )
+    for (const unit of units) {
+      const amount = Number(unit[1])
+      const name = unit[2].toLowerCase()
+      const factor = name.startsWith("w")
+        ? 7 * 24 * 60 * 60 * 1000
+        : name.startsWith("d")
+          ? 24 * 60 * 60 * 1000
+          : name.startsWith("h")
+            ? 60 * 60 * 1000
+            : 60 * 1000
+      total += amount * factor
+    }
+    if (total > 0) {
+      const parsed = futureWithin(now + total, now)
+      if (parsed !== undefined) return parsed
+    }
   }
 
   return undefined
@@ -122,12 +140,12 @@ export function classifyFailure(input: {
   )
   const message = messageOf(error)
 
-  if (error.type === "provider.auth" || status === 401) {
+  if (AUTH_TYPES.has(error.type) || status === 401) {
     return { kind: "auth", message }
   }
 
   const quota =
-    error.type === "provider.quota" ||
+    QUOTA_TYPES.has(error.type) ||
     status === 402 ||
     (status === 429 && (detectQuotaWindow(text, patterns) !== undefined || looksLikeQuota(text)))
 

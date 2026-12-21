@@ -35,7 +35,7 @@ To pin a version:
 
 ```jsonc
 {
-  "plugins": ["opencode-multikey@0.1.5"]
+  "plugins": ["opencode-multikey@0.1.7"]
 }
 ```
 
@@ -144,4 +144,4 @@ Both files are required for the dashboard. Restart OpenCode after creating them.
 - Dashboard stays on “Loading…” or shows `Object Object`: update to `opencode-multikey@0.1.5` or newer and restart OpenCode.
 - Both keys cooling: wait for the reset, reset a cooldown from the dashboard, or add another independent key.
 - Provider not managed: check `providers` in the plugin options.
-- Key does not switch: enable `diagnostics` and inspect the error type/status.
+- Key does not switch: update to `opencode-multikey@0.1.7` or newer for `provider.go-access` / `provider.go-limit`; enable `diagnostics` and inspect the error type/status.

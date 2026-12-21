@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.7
+
+- Recognizes the OpenCode V2 `provider.go-access` error (HTTP 403) used when
+  an OpenCode Go workspace subscription or plan has ended. The key is marked
+  auth-invalid and the plugin switches to the next healthy key.
+- Recognizes `provider.go-limit` and `provider.free-limit` as quota errors even
+  when the retry event has no HTTP status.
+- Fixed `weekly`/`monthly` quota messages with compound reset durations such as
+  `resets in 2d 5h` being misclassified as a 5-hour limit because of the `5h`
+  portion.
+- Relative reset parsing now sums compound durations (`2d 5h`, `1d 2h 30m`)
+  instead of using only the first unit.
+
+## 0.1.6
+
+- Fixed the repository link in package metadata.
+
 ## 0.1.5
 
 - Replaced the custom plugin route with a host-rendered dialog dashboard. This

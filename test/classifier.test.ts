@@ -16,6 +16,21 @@ describe("quota window detection", () => {
     expect(detectQuotaWindow("insufficient balance", patterns)).toBe("billing")
     expect(detectQuotaWindow("something else", patterns)).toBeUndefined()
   })
+
+  test("does not treat a remaining 5h duration as a five-hour window", () => {
+    expect(
+      detectQuotaWindow(
+        "OpenCode Go usage limit reached (weekly, resets in 2d 5h)",
+        patterns,
+      ),
+    ).toBe("weekly")
+    expect(
+      detectQuotaWindow(
+        "OpenCode Go usage limit reached (monthly, resets in 18d 5h)",
+        patterns,
+      ),
+    ).toBe("monthly")
+  })
 })
 
 describe("classifyFailure", () => {
@@ -279,5 +294,97 @@ describe("classifyFailure", () => {
     })
     expect(result?.kind).toBe("model")
     if (result?.kind === "model") expect(result.reason).toBe("five_hour")
+  })
+
+  test("classifies an ended OpenCode Go subscription as auth", () => {
+    const message =
+      "The OpenCode Go subscription for this API key's workspace has ended. An owner or admin can get it back at https://opencode.ai/console/wrk_test/go."
+    const body = JSON.stringify({
+      error: { type: "permission_error", message },
+      metadata: { workspace: "wrk_test", reason: "ended", product: "go" },
+    })
+    const classified = classifyFailure({
+      error: {
+        type: "provider.go-access",
+        status: 403,
+        message,
+        response: { body },
+      },
+      now,
+      cooldowns,
+      patterns,
+    })
+    expect(classified).toEqual({ kind: "auth", message })
+
+    const withoutStatus = classifyFailure({
+      error: { type: "provider.go-access", message },
+      now,
+      cooldowns,
+      patterns,
+    })
+    expect(withoutStatus).toEqual({ kind: "auth", message })
+  })
+
+  test("classifies a real weekly Go limit with a compound reset duration", () => {
+    const message =
+      "OpenCode Go weekly usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in OpenCode Console to keep going."
+    const body = JSON.stringify({
+      type: "error",
+      error: {
+        type: "GoUsageLimitError",
+        message:
+          "OpenCode Go usage limit reached (weekly, resets in 2d 5h). To keep going now, turn on Extra Usage or upgrade to Go Plus at https://opencode.ai/console/org_test/go.",
+      },
+      metadata: { workspace: "org_test", limitName: "weekly" },
+    })
+    const result = classifyFailure({
+      error: {
+        type: "provider.go-limit",
+        status: 429,
+        message,
+        response: { body },
+      },
+      now,
+      cooldowns,
+      patterns,
+    })
+    expect(result?.kind).toBe("model")
+    if (result?.kind !== "model") throw new Error("expected model classification")
+    expect(result.reason).toBe("weekly")
+    expect(result.until).toBe(now + (2 * 24 + 5) * 60 * 60 * 1000)
+  })
+
+  test("classifies a Go limit error without an HTTP status", () => {
+    const result = classifyFailure({
+      error: {
+        type: "provider.go-limit",
+        message:
+          "OpenCode Go usage limit reached (monthly, resets in 18d 5h). To keep going now, turn on Extra Usage or upgrade to Go Plus.",
+      },
+      now,
+      cooldowns,
+      patterns,
+    })
+    expect(result?.kind).toBe("model")
+    if (result?.kind !== "model") throw new Error("expected model classification")
+    expect(result.reason).toBe("monthly")
+    expect(result.until).toBe(now + (18 * 24 + 5) * 60 * 60 * 1000)
+  })
+
+  test("classifies a free-limit error as a model quota", () => {
+    const result = classifyFailure({
+      error: {
+        type: "provider.free-limit",
+        message:
+          "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+      },
+      now,
+      cooldowns,
+      patterns,
+    })
+    expect(result?.kind).toBe("model")
+    if (result?.kind !== "model") throw new Error("expected model classification")
+    expect(result.reason).toBe("unknown")
+    expect(result.until).toBe(now + cooldowns.quotaUnknownMs)
   })
 })

@@ -72,7 +72,7 @@ To pin a version:
 
 ```jsonc
 {
-  "plugins": ["opencode-multikey@0.1.5"]
+  "plugins": ["opencode-multikey@0.1.7"]
 }
 ```
 
@@ -199,10 +199,10 @@ The next HTTP attempt receives the next key's header. The provider and model do 
 
 | Failure | Behavior | Cooldown |
 | --- | --- | --- |
-| `provider.quota` / HTTP 402 / 429 quota text | Switch key | 5h / weekly / monthly / billing, parsed from the message or `retry-after` |
+| `provider.quota` / `provider.go-limit` / `provider.free-limit` / HTTP 402 / 429 quota text | Switch key | 5h / weekly / monthly / billing, parsed from the message or `retry-after` |
 | `provider.rate-limit` / HTTP 429 | Switch key | Reset timestamp, `retry-after` or 60s |
-| HTTP 500/502/503/504/529 | Switch key | 60s |
-| HTTP 401 / auth 403 | Switch key and mark auth-invalid | Manual reset |
+| HTTP 500/502/503/504/529 / `provider.internal` | Switch key | 60s |
+| HTTP 401 / `provider.auth` / `provider.go-access` (403) | Switch key and mark auth-invalid | Manual reset |
 | HTTP 400/413/422/403 content policy | No switch | — |
 
 Quota is tracked **per key and per model**, because OpenCode Go defines its 5-hour, weekly and monthly limits per model. A key that is exhausted for one model can still serve another model.
@@ -211,18 +211,21 @@ If every managed key is cooling down, the plugin does not force another retry. T
 
 ### Go quota detection
 
-OpenCode classifies the Go `GoUsageLimitError` as `provider.quota`. The plugin recognizes:
+OpenCode V2 reports Go quota errors as `provider.go-limit` (legacy
+`provider.quota`), and workspace plan/subscription access denials such as an
+ended Go subscription as `provider.go-access`. The plugin recognizes:
 
-- `5-hour`, `five hour`, `rolling 5`, `5h`
-- `weekly`, `week limit`, `7-day`
-- `monthly`, `month limit`, `billing period`
+- `5-hour`, `five hour`, `rolling 5`, `5h` (without matching the `5h` inside a
+  compound reset duration such as `2d 5h`),
+- `weekly`, `week limit`, `7-day`,
+- `monthly`, `month limit`, `billing period`,
 - `insufficient balance`, `credit limit`, `billing`, `top up`, `extra usage`
 
 It also extracts reset information when present:
 
 - ISO timestamps such as `2026-10-23T20:00:00Z`,
 - epoch fields such as `"resets_at": 1790000000`,
-- relative text such as `resets in 2h`.
+- relative text such as `resets in 2h` or compound `resets in 2d 5h`.
 
 If the provider sends `retry-after`, that value bounds the cooldown. If the message also includes a reset timestamp, the later of the two is used. If the text does not identify a window, the plugin falls back to the configurable unknown-quota cooldown (5 hours by default).
 
@@ -368,7 +371,7 @@ OAuth and well-known accounts cannot be migrated automatically; reconnect them w
 | `opencode plugin list` does not show it | Check the config scope (global vs project) and restart the service |
 | No accounts | Run `/connect` twice and select OpenCode Go each time |
 | Provider is not managed | `providers` includes the provider ID; check the dashboard's `t` view |
-| Key does not switch | Enable `diagnostics`; check the error type/status; add a custom `quotaPatterns` entry |
+| Key does not switch | Update to `0.1.7` or newer for `provider.go-access` / `provider.go-limit`; enable `diagnostics` and check the error type/status |
 | Both keys cooling | Wait for the reset, use the dashboard to reset a cooldown, or add another independent key |
 | Key was removed | The next refresh prunes its local state automatically |
 
@@ -458,8 +461,8 @@ Before publishing:
 4. Commit and tag the release:
 
 ```bash
-git tag v0.1.5
-git push origin v0.1.5
+git tag v0.1.7
+git push origin v0.1.7
 ```
 
 The package publishes TypeScript source. OpenCode loads it with Bun.
@@ -467,9 +470,10 @@ The package publishes TypeScript source. OpenCode loads it with Bun.
 ## Validation performed
 
 - TypeScript typecheck against `@opencode/plugin` 2.1.4.
-- 96 unit, TUI and hook-flow tests.
+- 102 unit, TUI and hook-flow tests.
 - Loaded with OpenCode 2.1.3 as a local plugin with `features: { server: true, tui: true }` and state `active`.
 - Verified the dialog dashboard end-to-end with OpenCode 2.1.3's headless TUI using the npm package: the saved OpenCode Go account renders with its location-scoped RPC, `?` opens the help dialog, and `escape` closes help, then closes the dashboard.
+- Verified failover end-to-end with OpenCode 2.6.6 and a mock OpenCode Go endpoint: an ended-subscription `provider.go-access` HTTP 403 retried with the second key and completed the run; the failed key was stored as auth-invalid with error type `provider.go-access`.
 - Manual end-to-end test with a fake OpenAI-compatible provider: key A returned `429 GoUsageLimitError` with `retry-after: 18000`, key B returned a valid SSE response, and OpenCode completed the run. No real provider quota was consumed.
 - `npm pack` tarball imported successfully as `opencode-multikey`, `opencode-multikey/rpc` and `opencode-multikey/tui`.
 - `npm publish --dry-run` completed successfully.
